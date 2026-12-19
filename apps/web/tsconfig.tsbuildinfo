@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/engine.ts","./src/main.tsx","./src/lessons/Fractions.tsx","./src/lessons/PrimeFactors.tsx","./src/lessons/index.ts","./src/wasm/engine.d.ts","./src/wasm/engine_bg.wasm.d.ts"],"version":"5.9.3"}
