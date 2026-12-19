@@ -25,9 +25,14 @@ label { display: block; margin: 16px 0; } input[type=range] { width: 100%; }
 .apple.gone { filter: grayscale(1); opacity: 0.2; }
 .card { margin-top: 20px; padding: 16px 20px; background: #eef2ff; border-radius: 12px; }
 
-.stage.tall { min-height: 400px; }
-.viewport { position: relative; width: 640px; max-width: 100%; height: 380px; }
-.board { position: absolute; left: 0; top: 0; transform-origin: top left; transition: transform .9s cubic-bezier(.45,0,.2,1); }
-.cube { position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 5px; box-shadow: inset 0 -3px 0 #0003, inset 0 2px 0 #fff5; transition: transform .9s cubic-bezier(.45,0,.2,1), background-color .9s ease; }
-.frame { position: absolute; left: 0; top: 0; border: 2px dashed #6b7280; border-radius: 8px; transition: transform .9s cubic-bezier(.45,0,.2,1), width .9s cubic-bezier(.45,0,.2,1), height .9s cubic-bezier(.45,0,.2,1), opacity .6s ease; pointer-events: none; }
+.stage.tall { min-height: 420px; }
+.viewport { position: relative; width: 640px; max-width: 100%; height: 400px; }
+.scene { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; transition: transform 1s cubic-bezier(.45,0,.2,1); }
+.c3 { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-style: preserve-3d; transition: transform 1s cubic-bezier(.45,0,.2,1), background-color 1s ease; }
+.face { position: absolute; left: 0; top: 0; width: 22px; height: 22px; background: inherit; border: 1px solid #0004; box-sizing: border-box; }
+.face.back { transform: translateZ(0); filter: brightness(.85); }
+.face.front { transform: translateZ(22px); }
+.face.left { transform-origin: left center; transform: rotateY(-90deg); filter: brightness(.8); }
+.face.right { transform-origin: right center; transform: rotateY(90deg); filter: brightness(.7); }
+.face.top { transform-origin: center top; transform: rotateX(90deg); filter: brightness(1.2); }
 .tab:disabled { opacity: .4; cursor: default; }
