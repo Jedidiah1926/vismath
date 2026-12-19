@@ -31,7 +31,11 @@ function layout(n: number, f: number[], s: number) {
     const u = Math.floor(c / P), o = unitOrigin(u);
     return { x: o.x + x, y: o.y + y, u };
   });
-  const frames = Array.from({ length: s === 0 ? 0 : count }, (_, u) => ({ ...unitOrigin(u), w: wp[s], h: hp[s] }));
+  // 틀은 항상 n개를 두고, 안 쓰는 것은 투명하게 → 나타나고 사라질 때도 부드럽다
+  const frames = Array.from({ length: n }, (_, u) => {
+    const show = s > 0 && u < count;
+    return { ...(show ? unitOrigin(u) : { x: 0, y: 0 }), w: wp[s], h: hp[s], show };
+  });
   return { cubes, frames, totalW, totalH, P, count, unitW: dimOf(f, s, 0), unitH: dimOf(f, s, 1) };
 }
 
@@ -67,7 +71,9 @@ export function PrimeFactors() {
 
   const L = useMemo(() => (k ? layout(n, flat, step) : null), [n, flat, step, k]);
   if (!L) return null;
-  const scale = Math.min(1.8, 640 / L.totalW, 360 / L.totalH);
+  const VW = 640, VH = 380;
+  const scale = Math.min(1.8, (VW - 20) / L.totalW, (VH - 20) / L.totalH);
+  const tx = (VW - L.totalW * scale) / 2, ty = (VH - L.totalH * scale) / 2;
   const isPrime = k === 1;
 
   let msg: string;
@@ -83,11 +89,11 @@ export function PrimeFactors() {
       </p>
 
       <div className="stage tall">
-        <div style={{ width: L.totalW * scale, height: L.totalH * scale }}>
-          <div className="board" style={{ width: L.totalW, height: L.totalH, transform: `scale(${scale})` }}>
+        <div className="viewport">
+          <div className="board" style={{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }}>
             {L.frames.map((f, u) => (
               <div key={`f${u}`} className="frame"
-                style={{ transform: `translate(${f.x - 4}px, ${f.y - 4}px)`, width: f.w + 8, height: f.h + 8 }} />
+                style={{ transform: `translate(${f.x - 4}px, ${f.y - 4}px)`, width: f.w + 8, height: f.h + 8, opacity: f.show ? 1 : 0 }} />
             ))}
             {L.cubes.map((c, i) => (
               <div key={i} className="cube"
