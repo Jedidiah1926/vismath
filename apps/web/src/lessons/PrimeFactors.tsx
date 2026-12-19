@@ -1,88 +1,134 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { loadEngine } from "../engine";
 
 const COLORS = ["#4f46e5", "#0891b2", "#16a34a", "#d97706", "#db2777", "#7c3aed", "#dc2626"];
-const W = 14, H = 8, C = 16; // 블록 한 칸의 등각 투영 크기
+const CS = 22; // 블록 한 칸 크기(px)
+const gapOf = (t: number) => 2 + 3 * t; // t단계 묶음 안쪽 간격
 
-/** 소인수들을 곱이 고르게 되도록 3개 변(가로·세로·높이)으로 나눈다. */
-function boxDims(factors: number[]): [number, number, number] {
-  const dims: [number, number, number] = [1, 1, 1];
-  [...factors].sort((a, b) => b - a).forEach((f) => {
-    const k = dims.indexOf(Math.min(...dims));
-    dims[k] *= f;
+/** s단계까지 묶은 상태에서 블록 c의 위치와 묶음 번호를 계산한다. */
+function layout(n: number, f: number[], s: number) {
+  const wp = [CS], hp = [CS];
+  for (let t = 1; t <= s; t++) {
+    const g = gapOf(t), ft = f[t - 1];
+    if (t % 2 === 1) { wp[t] = ft * wp[t - 1] + (ft - 1) * g; hp[t] = hp[t - 1]; }
+    else { hp[t] = ft * hp[t - 1] + (ft - 1) * g; wp[t] = wp[t - 1]; }
+  }
+  const P = f.slice(0, s).reduce((a, b) => a * b, 1);
+  const count = n / P;
+  const G = s === 0 ? 4 : 3 * (s + 1) + 2;
+  const cols = Math.max(1, Math.min(count, Math.round(Math.sqrt((count * hp[s]) / wp[s]))));
+  const rows = Math.ceil(count / cols);
+  const totalW = cols * wp[s] + (cols - 1) * G;
+  const totalH = rows * hp[s] + (rows - 1) * G;
+  const unitOrigin = (u: number) => ({ x: (u % cols) * (wp[s] + G), y: Math.floor(u / cols) * (hp[s] + G) });
+
+  const cubes = Array.from({ length: n }, (_, c) => {
+    let r = c % P, x = 0, y = 0;
+    for (let t = 1; t <= s; t++) {
+      const d = r % f[t - 1]; r = Math.floor(r / f[t - 1]);
+      if (t % 2 === 1) x += d * (wp[t - 1] + gapOf(t)); else y += d * (hp[t - 1] + gapOf(t));
+    }
+    const u = Math.floor(c / P), o = unitOrigin(u);
+    return { x: o.x + x, y: o.y + y, u };
   });
-  return dims.sort((a, b) => a - b) as [number, number, number];
+  const frames = Array.from({ length: s === 0 ? 0 : count }, (_, u) => ({ ...unitOrigin(u), w: wp[s], h: hp[s] }));
+  return { cubes, frames, totalW, totalH, P, count, unitW: dimOf(f, s, 0), unitH: dimOf(f, s, 1) };
 }
 
-function Blocks({ dims }: { dims: [number, number, number] }) {
-  const [nx, ny, nz] = dims; // nz가 가장 큼 → 높이
-  const cubes: { i: number; j: number; k: number }[] = [];
-  for (let k = 0; k < nz; k++)
-    for (let s = 0; s <= nx + ny - 2; s++)
-      for (let i = 0; i < nx; i++) {
-        const j = s - i;
-        if (j >= 0 && j < ny) cubes.push({ i, j, k });
-      }
-  const minX = -(ny - 1) * W - W, maxX = (nx - 1) * W + W;
-  const minY = -(nz - 1) * C - C - H, maxY = (nx + ny - 2) * H + H;
-  return (
-    <svg className="blocks3d" viewBox={`${minX - 4} ${minY - 4} ${maxX - minX + 8} ${maxY - minY + 8}`}>
-      {cubes.map(({ i, j, k }) => {
-        const X = (i - j) * W, Y = (i + j) * H - k * C;
-        const col = COLORS[k % COLORS.length];
-        return (
-          <g key={`${i}-${j}-${k}`} stroke="#0003" strokeWidth={0.5}>
-            <polygon points={`${X},${Y - C - H} ${X + W},${Y - C} ${X},${Y - C + H} ${X - W},${Y - C}`} fill={col} />
-            <polygon points={`${X},${Y - C - H} ${X + W},${Y - C} ${X},${Y - C + H} ${X - W},${Y - C}`} fill="#fff" opacity={0.35} />
-            <polygon points={`${X - W},${Y - C} ${X},${Y - C + H} ${X},${Y + H} ${X - W},${Y}`} fill={col} />
-            <polygon points={`${X},${Y - C + H} ${X + W},${Y - C} ${X + W},${Y} ${X},${Y + H}`} fill={col} />
-            <polygon points={`${X},${Y - C + H} ${X + W},${Y - C} ${X + W},${Y} ${X},${Y + H}`} fill="#000" opacity={0.25} />
-          </g>
-        );
-      })}
-    </svg>
-  );
+/** 묶음의 가로(0)/세로(1) 블록 수 */
+function dimOf(f: number[], s: number, axis: 0 | 1) {
+  let v = 1;
+  for (let t = 1; t <= s; t++) if ((t % 2 === 1 ? 0 : 1) === axis) v *= f[t - 1];
+  return v;
 }
 
 export function PrimeFactors() {
   const [n, setN] = useState(24);
-  const [pairs, setPairs] = useState<[number, number][]>([]);
+  const [flat, setFlat] = useState<number[]>([]);
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(true);
 
   useEffect(() => {
     loadEngine().then((e) => {
-      const f = Array.from(e.prime_factors(n));
-      const p: [number, number][] = [];
-      for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]);
-      setPairs(p);
+      const raw = Array.from(e.prime_factors(n));
+      const out: number[] = [];
+      for (let i = 0; i < raw.length; i += 2) for (let k = 0; k < raw[i + 1]; k++) out.push(raw[i]);
+      setFlat(out); setStep(0); setPlaying(true);
     });
   }, [n]);
 
-  const flat = pairs.flatMap(([p, e]) => Array(e).fill(p) as number[]);
-  const dims = boxDims(flat.length ? flat : [n]);
-  const isPrime = flat.length === 1;
+  const k = flat.length;
+  useEffect(() => {
+    if (!playing) return;
+    if (step >= k) { setPlaying(false); return; }
+    const id = setTimeout(() => setStep((s) => s + 1), 1500);
+    return () => clearTimeout(id);
+  }, [playing, step, k]);
+
+  const L = useMemo(() => (k ? layout(n, flat, step) : null), [n, flat, step, k]);
+  if (!L) return null;
+  const scale = Math.min(1.8, 640 / L.totalW, 360 / L.totalH);
+  const isPrime = k === 1;
+
+  let msg: string;
+  if (step === 0) msg = `블록 ${n}개가 낱개로 흩어져 있어요. 같은 개수씩 묶어 볼까요?`;
+  else if (step === 1) msg = `${flat[0]}개씩 묶었더니 ${L.count}묶음이 됐어요.`;
+  else msg = `그 묶음을 다시 ${flat[step - 1]}개씩 묶었더니 ${L.count}묶음이 됐어요.`;
 
   return (
     <div>
       <p className="story">
-        블록 <b>{n}개</b>를 직육면체 모양으로 쌓아 봐요. 더 이상 쪼갤 수 없는 가장 작은 블록 묶음이 <b>소수</b>예요.
+        낱개 블록 <b>{n}개</b>를 같은 수씩 묶고, 또 묶고… 더 이상 못 묶을 때까지 해 봐요.
+        그때 쓴 숫자들이 <b>소인수</b>예요.
       </p>
 
-      <div className="stage"><Blocks dims={dims} /></div>
+      <div className="stage tall">
+        <div style={{ width: L.totalW * scale, height: L.totalH * scale }}>
+          <div className="board" style={{ width: L.totalW, height: L.totalH, transform: `scale(${scale})` }}>
+            {L.frames.map((f, u) => (
+              <div key={`f${u}`} className="frame"
+                style={{ transform: `translate(${f.x - 4}px, ${f.y - 4}px)`, width: f.w + 8, height: f.h + 8 }} />
+            ))}
+            {L.cubes.map((c, i) => (
+              <div key={i} className="cube"
+                style={{ transform: `translate(${c.x}px, ${c.y}px)`, background: step === 0 ? COLORS[0] : COLORS[c.u % COLORS.length] }} />
+            ))}
+          </div>
+        </div>
+      </div>
 
-      <p className="story">
-        가로 <b>{dims[0]}</b> × 세로 <b>{dims[1]}</b> × 높이 <b>{dims[2]}</b> = <b>{n}개</b>
-      </p>
+      <p className="story">{msg}</p>
+      {step > 0 && (
+        <p className="story">
+          한 묶음 = <b>{L.unitW}×{L.unitH}</b> 모양, 블록 <b>{L.P}개</b>.
+          그런 묶음이 <b>{L.count}개</b> → {L.P} × {L.count} = {n}
+        </p>
+      )}
+
+      <div className="tabs">
+        <button className="tab" disabled={step === 0} onClick={() => { setPlaying(false); setStep(step - 1); }}>◀ 이전</button>
+        <button className="tab on" disabled={step >= k} onClick={() => { setPlaying(false); setStep(step + 1); }}>
+          {step === 0 ? `▶ ${flat[0]}개씩 묶기` : step < k ? `▶ ${flat[step]}개씩 또 묶기` : "끝!"}
+        </button>
+        <button className="tab" onClick={() => { setStep(0); setPlaying(true); }}>⟲ 처음부터</button>
+      </div>
 
       <label>블록 개수 <b>{n}</b>
         <input type="range" min={2} max={120} value={n} onChange={(e) => setN(+e.target.value)} />
       </label>
 
       <div className="card">
-        <p className="frac big">{n} = {flat.join(" × ")}</p>
+        <p className="frac big">
+          {n} = {flat.map((p, i) => (
+            <span key={i} style={{ opacity: i < step ? 1 : 0.3 }}>{i > 0 && " × "}{p}</span>
+          ))}
+        </p>
         <p>
-          {isPrime
-            ? `${n}은 소수예요! 1줄로 길게만 쌓을 수 있고, 다른 모양으로는 못 쌓아요.`
-            : `${n}개는 ${flat.join(", ")}씩 묶어서 쌓을 수 있어요. 이 숫자들이 ${n}의 소인수예요.`}
+          {step < k
+            ? "묶은 숫자가 하나씩 식에 나타나요."
+            : isPrime
+              ? `${n}은 소수예요! ${n}개씩 한 묶음밖에 안 돼서 더 쪼갤 수 없어요.`
+              : `더 묶을 수 없어요. ${flat.join(", ")}이(가) ${n}의 소인수예요.`}
         </p>
       </div>
     </div>
